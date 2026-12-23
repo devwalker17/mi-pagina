@@ -17,6 +17,8 @@ input { border: 1.5px solid #fff; background: #fff; color: #1d1604; }
 button { border: 0; background: #1d1604; color: #fff; font-weight: 600; cursor: pointer; }
 button:disabled { opacity: 0.6; }
 :focus-visible { outline: 3px solid #1257ff; outline-offset: 2px; }
+.show { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 400; }
+.show input { width: 22px; min-height: 22px; margin: 0; accent-color: #1d1604; }
 p { margin: 0; min-height: 1.4em; }
 </style>
 </head>
@@ -26,6 +28,7 @@ p { margin: 0; min-height: 1.4em; }
   <input type="text" name="username" value="piano" autocomplete="username" hidden>
   <label for="k">Contraseña</label>
   <input id="k" type="password" autocomplete="current-password" required autofocus>
+  <label class="show"><input id="v" type="checkbox"> Mostrar contraseña</label>
   <button id="b">Entrar</button>
   <p id="m" role="status"></p>
 </form>
@@ -61,6 +64,7 @@ const enter = async () => {
   location.replace('./');
 };
 
+$('v').onchange = () => ($('k').type = $('v').checked ? 'text' : 'password');
 $('f').onsubmit = async (e) => {
   e.preventDefault();
   sessionStorage.removeItem('entrando');
@@ -68,7 +72,7 @@ $('f').onsubmit = async (e) => {
   say('Abriendo…');
   try {
     const { salt, iterations } = await (await fetch('params.json')).json();
-    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode($('k').value), 'PBKDF2', false, ['deriveKey']);
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode($('k').value.normalize('NFC').trim()), 'PBKDF2', false, ['deriveKey']);
     const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: hex(salt), iterations }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
     if (await opens(key)) {
       await db('readwrite', (s) => s.put(key, 'clave'));
