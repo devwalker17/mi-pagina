@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Página privada</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; background: #f5b932; color: #1d1604; font: 17px/1.4 system-ui, sans-serif; }
+form { width: min(380px, 100%); display: grid; gap: 12px; }
+h1 { margin: 0; font-size: 32px; line-height: 1.05; }
+label { font-weight: 600; }
+input, button { width: 100%; min-height: 48px; border-radius: 10px; font: inherit; padding: 0 14px; }
+input { border: 1.5px solid #fff; background: #fff; color: #1d1604; }
+button { border: 0; background: #1d1604; color: #fff; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: 0.6; }
+:focus-visible { outline: 3px solid #1257ff; outline-offset: 2px; }
+p { margin: 0; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<form id="f">
+  <h1>Página privada</h1>
+  <input type="text" name="username" value="piano" autocomplete="username" hidden>
+  <label for="k">Contraseña</label>
+  <input id="k" type="password" autocomplete="current-password" required autofocus>
+  <button id="b">Entrar</button>
+  <p id="m" role="status"></p>
+</form>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const say = (t) => ($('m').textContent = t);
+const hex = (s) => Uint8Array.from(s.match(/../g), (h) => parseInt(h, 16));
+const db = (mode, run) =>
+  new Promise((ok, fail) => {
+    const open = indexedDB.open('candado', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('k');
+    open.onerror = () => fail(open.error);
+    open.onsuccess = () => {
+      const r = run(open.result.transaction('k', mode).objectStore('k'));
+      r.onsuccess = () => (open.result.close(), ok(r.result));
+      r.onerror = () => (open.result.close(), fail(r.error));
+    };
+  });
+const opens = async (key) => {
+  const res = await fetch('d/lista.bin', { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const b = await res.arrayBuffer();
+  return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12)).then(() => true, () => false);
+};
+const enter = async () => {
+  await navigator.serviceWorker.register('sw.js');
+  await navigator.serviceWorker.ready;
+  // Una recarga forzada trae otra vez el candado y hay que volver a entrar,
+  // pero si pasa tres veces en 15 segundos es que no se puede: no recargar sin fin.
+  const tries = (sessionStorage.getItem('entrando') ?? '').split(',').filter((t) => Date.now() - t < 15000);
+  if (tries.length >= 3) return say('Este navegador no dejó abrir la app. Prueba fuera del modo privado.');
+  sessionStorage.setItem('entrando', [...tries, Date.now()].join(','));
+  location.replace('./');
+};
+
+$('f').onsubmit = async (e) => {
+  e.preventDefault();
+  sessionStorage.removeItem('entrando');
+  $('b').disabled = true;
+  say('Abriendo…');
+  try {
+    const { salt, iterations } = await (await fetch('params.json')).json();
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode($('k').value), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: hex(salt), iterations }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    if (await opens(key)) {
+      await db('readwrite', (s) => s.put(key, 'clave'));
+      await enter();
+    } else say('Esa contraseña no es.');
+  } catch (err) {
+    console.error(err);
+    say('No pude abrir la página. Revisa tu conexión e inténtalo de nuevo.');
+  }
+  $('b').disabled = false;
+};
+
+if (!('serviceWorker' in navigator) || !crypto.subtle) {
+  $('b').disabled = true;
+  say('Este navegador no puede abrir la página. Usa Chrome, Edge o Safari, fuera del modo privado.');
+} else {
+  const key = await db('readonly', (s) => s.get('clave')).catch(() => null);
+  if (key && (await opens(key).catch(() => false))) await enter();
+}
+</script>
+</body>
+</html>
